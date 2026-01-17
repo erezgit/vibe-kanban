@@ -42,7 +42,43 @@ import { NewDesignScope } from '@/components/ui-new/scope/NewDesignScope';
 import { Workspaces } from '@/pages/ui-new/Workspaces';
 import { WorkspacesLanding } from '@/pages/ui-new/WorkspacesLanding';
 
+// Supabase Auth for My Jarvis
+import {
+  SupabaseAuthProvider,
+  useSupabaseAuthContext,
+} from '@/contexts/SupabaseAuthContext';
+import { Login, LoadingScreen, ProvisioningPending } from '@/pages/Login';
+
 const SentryRoutes = Sentry.withSentryReactRouterV6Routing(Routes);
+
+// Auth guard that shows login or provisioning screens when needed
+function SupabaseAuthGate({ children }: { children: React.ReactNode }) {
+  const { isConfigured, isAuthenticated, loading, flyAppUrl } =
+    useSupabaseAuthContext();
+
+  // If Supabase is not configured, skip auth entirely (dev mode)
+  if (!isConfigured) {
+    return <>{children}</>;
+  }
+
+  // Show loading screen while checking auth state
+  if (loading) {
+    return <LoadingScreen />;
+  }
+
+  // Not authenticated → show login
+  if (!isAuthenticated) {
+    return <Login />;
+  }
+
+  // Authenticated but no Fly instance → show provisioning pending
+  if (!flyAppUrl) {
+    return <ProvisioningPending />;
+  }
+
+  // Authenticated and has Fly instance → show app
+  return <>{children}</>;
+}
 
 function AppContent() {
   const { config, analyticsUserId, updateAndSaveConfig } = useUserSystem();
@@ -200,15 +236,19 @@ function AppContent() {
 function App() {
   return (
     <BrowserRouter>
-      <UserSystemProvider>
-        <ClickedElementsProvider>
-          <ProjectProvider>
-            <HotkeysProvider initiallyActiveScopes={['*', 'global', 'kanban']}>
-              <AppContent />
-            </HotkeysProvider>
-          </ProjectProvider>
-        </ClickedElementsProvider>
-      </UserSystemProvider>
+      <SupabaseAuthProvider>
+        <SupabaseAuthGate>
+          <UserSystemProvider>
+            <ClickedElementsProvider>
+              <ProjectProvider>
+                <HotkeysProvider initiallyActiveScopes={['*', 'global', 'kanban']}>
+                  <AppContent />
+                </HotkeysProvider>
+              </ProjectProvider>
+            </ClickedElementsProvider>
+          </UserSystemProvider>
+        </SupabaseAuthGate>
+      </SupabaseAuthProvider>
     </BrowserRouter>
   );
 }
