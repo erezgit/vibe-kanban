@@ -82,6 +82,11 @@ impl GitCli {
         Self {}
     }
     /// Run `git -C <repo> worktree add <path> <branch>` (optionally creating the branch with -b)
+    ///
+    /// If `create_branch` is true but the branch already exists locally (e.g., orphaned branch
+    /// from a previous worktree that was deleted), we skip the `-b` flag and attach to the
+    /// existing branch instead. This handles the Fly.io ephemeral storage case where worktree
+    /// folders in /var/tmp are lost on restart but branches persist on the /data volume.
     pub fn worktree_add(
         &self,
         repo_path: &Path,
@@ -92,7 +97,11 @@ impl GitCli {
         self.ensure_available()?;
 
         let mut args: Vec<OsString> = vec!["worktree".into(), "add".into()];
-        if create_branch {
+
+        // Only use -b if we want to create a branch AND it doesn't already exist
+        let should_create = create_branch && !self.local_branch_exists(repo_path, branch)?;
+
+        if should_create {
             args.push("-b".into());
             args.push(OsString::from(branch));
         }
@@ -105,6 +114,16 @@ impl GitCli {
         let _ = self.git(worktree_path, ["sparse-checkout", "reapply"]);
 
         Ok(())
+    }
+
+    /// Check if a local branch exists in the repository
+    pub fn local_branch_exists(&self, repo_path: &Path, branch: &str) -> Result<bool, GitCliError> {
+        let refname = format!("refs/heads/{}", branch);
+        match self.git(repo_path, ["show-ref", "--verify", "--quiet", &refname]) {
+            Ok(_) => Ok(true),
+            Err(GitCliError::CommandFailed(_)) => Ok(false),
+            Err(e) => Err(e),
+        }
     }
 
     /// Run `git -C <repo> worktree remove <path>`
